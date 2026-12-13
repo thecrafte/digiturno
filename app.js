@@ -1,3 +1,5 @@
+'use strict';
+/* Digiturno · Clínica Boyacá — prototipo en JavaScript ES6 con Programación Orientada a Objetos */
 
 const ICONS = {
   ambulance:'<path d="M10 10H6"/><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.28a1 1 0 0 0-.684-.948l-1.923-.641a1 1 0 0 1-.578-.502l-1.539-3.076A1 1 0 0 0 16.382 8H14"/><path d="M8 8v4"/><path d="M9 18h6"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>',
@@ -31,472 +33,821 @@ const ICONS = {
   info:'<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
   tab:'<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>'
 };
+Object.assign(ICONS, {
+  door:'<path d="M13 4h3a2 2 0 0 1 2 2v14"/><path d="M2 20h3"/><path d="M13 20h9"/><path d="M10 12v.01"/><path d="M13 4.562v16.157a1 1 0 0 1-1.242.97L5 20V5.562a2 2 0 0 1 1.515-1.94l4-1A2 2 0 0 1 13 4.561Z"/>',
+  calendar:'<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/>',
+  alert:'<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>'
+});
 const ic = (n, cls='') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]||''}</svg>`;
 
-
-const AREAS = [
-  {id:1, nombre:'Urgencias',              prefijo:'URG', color:'#e74c3c', icono:'ambulance',     ventanillas:3},
-  {id:2, nombre:'Radiología',             prefijo:'RAD', color:'#8e44ad', icono:'scan',          ventanillas:3},
-  {id:3, nombre:'Consulta Externa',       prefijo:'CEX', color:'#2e86de', icono:'user',          ventanillas:2},
-  {id:4, nombre:'Consulta Especialistas', prefijo:'ESP', color:'#16a085', icono:'stethoscope',   ventanillas:2},
-  {id:5, nombre:'Laboratorio',            prefijo:'LAB', color:'#e67e22', icono:'flask',         ventanillas:2},
-  {id:6, nombre:'Rehabilitación',         prefijo:'REH', color:'#27ae60', icono:'accessibility', ventanillas:1},
-];
-const area = id => AREAS.find(a => a.id === +id);
-
-const KEY = 'digiturno-demo-v1';
+/* ===== Utilidades ===== */
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hoy = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
-const nuevoEstado = () => ({fecha:hoy(), seq:0, contadores:{}, turnos:[]});
-function cargar(){
-  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.fecha === hoy()) return s; } catch(e){}
-  return nuevoEstado(); // cada día la numeración arranca de cero
-}
-function guardar(){
-  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch(e){}
-  render();
-}
+const hace = ts => { const m = Math.floor((Date.now() - ts) / 60000); if (m < 1) return 'ahora'; if (m < 60) return `${m} min`; return `${Math.floor(m/60)} h ${m%60} min`; };
+const hora = ts => new Date(ts).toLocaleTimeString('es-CO', {hour:'2-digit', minute:'2-digit'});
 const ses = {
   get(k){ try { return sessionStorage.getItem(k); } catch(e){ return null; } },
   set(k,v){ try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k,v); } catch(e){} }
 };
-let state = cargar();
-window.addEventListener('storage', e => { if (e.key === KEY) { state = cargar(); render(); } });
 
-/*Regla */
-const ACTIVOS = ['llamado','atencion'];
-function crearTurno(areaId, tipo, creado = Date.now()){
-  const a = area(areaId);
-  const n = (state.contadores[areaId] || 0) + 1;
-  state.contadores[areaId] = n;
-  const t = {id:++state.seq, numero:`${a.prefijo}-${String(n).padStart(3,'0')}`, areaId:a.id, tipo,
-             estado:'espera', ventanilla:null, llamados:0, creado};
-  state.turnos.push(t);
-  return t;
-}
-
-const cola = areaId => state.turnos.filter(t => t.areaId === +areaId && t.estado === 'espera')
-  .sort((a,b) => (a.tipo === b.tipo ? 0 : a.tipo === 'preferencial' ? -1 : 1) || a.creado - b.creado);
-const actualDe = (areaId, num) => state.turnos.find(t => t.areaId === +areaId && t.ventanilla === +num && ACTIVOS.includes(t.estado));
-const turno = id => state.turnos.find(t => t.id === +id);
-function stats(areaId){
-  const ts = state.turnos.filter(t => !areaId || t.areaId === +areaId);
-  const llamados = ts.filter(t => t.llamadoEn);
-  const prom = llamados.length ? llamados.reduce((s,t) => s + (t.primerLlamado - t.creado), 0) / llamados.length : 0;
-  return {
-    espera: ts.filter(t => t.estado === 'espera').length,
-    atendidos: ts.filter(t => t.estado === 'finalizado').length,
-    noPresento: ts.filter(t => t.estado === 'no_presento').length,
-    enCurso: ts.filter(t => ACTIVOS.includes(t.estado)).length,
-    total: ts.length,
-    prom: Math.round(prom / 60000)
-  };
-}
-function marcarLlamado(t, num){
-  const now = Date.now();
-  t.estado = 'llamado'; t.ventanilla = +num; t.llamados++; t.llamadoEn = now;
-  if (!t.primerLlamado) t.primerLlamado = now;
-}
-
-const hace = ts => { const m = Math.floor((Date.now() - ts) / 60000); if (m < 1) return 'ahora'; if (m < 60) return `${m} min`; return `${Math.floor(m/60)} h ${m%60} min`; };
-const hora = ts => new Date(ts).toLocaleTimeString('es-CO', {hour:'2-digit', minute:'2-digit'});
-let toastT;
-function toast(msg){ const el = document.getElementById('toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2600); }
-let modalT;
-function modal(html){ clearTimeout(modalT); const m = document.getElementById('modal'); m.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`; m.hidden = false; }
-function cerrarModal(){ clearTimeout(modalT); const m = document.getElementById('modal'); m.hidden = true; m.innerHTML = ''; }
-document.getElementById('modal').addEventListener('click', e => { if (e.target.id === 'modal') cerrarModal(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') cerrarModal(); });
-
-/* Naevgación */
-const RUTAS = [
-  ['inicio','home','Inicio'], ['totem','ticket','Tótem'], ['recepcion','headset','Recepción'],
-  ['tv','monitor','Pantalla TV'], ['todo','layout','Todo junto']
+/* ===== Datos fijos de la clínica ===== */
+const SERVICIOS = [
+  {id:'EXT', nombre:'Consulta Externa', color:'#2e86de', icono:'user'},
+  {id:'ESP', nombre:'Especialistas',    color:'#16a085', icono:'stethoscope'},
+  {id:'RAD', nombre:'Radiología',       color:'#8e44ad', icono:'scan'},
+  {id:'URG', nombre:'Urgencias',        color:'#e74c3c', icono:'ambulance', soloRecepcion:true},
+  {id:'LAB', nombre:'Laboratorio',      color:'#e67e22', icono:'flask'},
+  {id:'TER', nombre:'Terapias',         color:'#27ae60', icono:'accessibility'},
 ];
-let ruta = 'inicio';
-function leerRuta(){
-  const r = location.hash.slice(1);
-  ruta = RUTAS.some(x => x[0] === r) ? r : 'inicio';
-  document.body.dataset.view = ruta;
-  document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.r === ruta));
-  render();
-}
-document.getElementById('tabs').innerHTML = RUTAS.map(([r,i,t]) => `<a href="#${r}" data-r="${r}">${ic(i)}<span>${t}</span></a>`).join('');
-window.addEventListener('hashchange', leerRuta);
+const servicio = id => SERVICIOS.find(s => s.id === id);
+const VENTANILLAS = 4;
+const CONSULTORIOS = 8;
 
-function vInicio(){
-  const s = stats();
-  return `
-  <div class="hero">
-    <div>
-      <h1>Gestión de turnos para la Clínica Boyacá</h1>
-      <p>Prototipo interactivo: el paciente saca su turno en el tótem, la recepcionista lo llama desde su ventanilla y la pantalla de la sala lo muestra y lo anuncia por voz.</p>
-      <div class="acts">
-        <a class="btn lg" href="#todo" style="color:var(--blue)">${ic('layout')} Ver todo junto</a>
-        <button class="btn lg ghost" data-act="ejemplo">${ic('plus')} Cargar turnos de ejemplo</button>
+/* =====================================================================
+   CLASES DEL SISTEMA (Programación Orientada a Objetos)
+   ===================================================================== */
+
+/** Abstracción: cada médico de la clínica. */
+class Especialista {
+  #id; #nombre; #especialidad; #servicio;
+  constructor(id, nombre, especialidad, servicio){
+    this.#id = id; this.#nombre = nombre; this.#especialidad = especialidad; this.#servicio = servicio;
+  }
+  get id(){ return this.#id; }
+  get nombre(){ return this.#nombre; }
+  get especialidad(){ return this.#especialidad; }
+  get servicio(){ return this.#servicio; }
+}
+
+/** Clase padre: molde base de cada ficha de atención. */
+class Turno {
+  constructor(d){
+    if (new.target === Turno) throw new Error('Turno es una clase base: use TurnoGeneral o TurnoPreferencial');
+    this.id = d.id;
+    this.codigo = d.codigo;
+    this.paciente = d.paciente;
+    this.documento = d.documento ?? '';
+    this.servicio = d.servicio;
+    this.etapa = d.etapa ?? 'recepcion';           // 'recepcion' | 'consultorio'
+    this.estado = d.estado ?? 'espera';            // 'espera' | 'llamado' | 'finalizado' | 'ausente'
+    this.intentosLlamado = d.intentosLlamado ?? 0;
+    this.ubicacionLlamado = d.ubicacionLlamado ?? null; // {tipo:'ventanilla'|'consultorio', numero}
+    this.idEspecialista = d.idEspecialista ?? null;
+    this.creado = d.creado ?? Date.now();
+    this.derivadoEn = d.derivadoEn ?? null;
+    this.llamadoEn = d.llamadoEn ?? null;
+    this.primerLlamado = d.primerLlamado ?? null;
+    this.finEn = d.finEn ?? null;
+  }
+  get tipo(){ return 'general'; }
+  /** Polimorfismo: cada clase hija responde distinto. */
+  obtenerPesoPrioridad(){ throw new Error('obtenerPesoPrioridad debe implementarse en la clase hija'); }
+  get enEspera(){ return this.estado === 'espera'; }
+  get llamado(){ return this.estado === 'llamado'; }
+
+  registrarLlamado(ubicacion, maximo){
+    if (this.intentosLlamado >= maximo) throw new Error(`${this.codigo} ya completó los ${maximo} llamados`);
+    const ahora = Date.now();
+    this.estado = 'llamado';
+    this.ubicacionLlamado = ubicacion;
+    this.intentosLlamado++;
+    this.llamadoEn = ahora;
+    this.primerLlamado ??= ahora;
+  }
+  asignarAEspecialista(especialista){
+    if (this.etapa !== 'recepcion' || !this.llamado) throw new Error(`${this.codigo} no está en atención en recepción`);
+    this.etapa = 'consultorio';
+    this.estado = 'espera';
+    this.idEspecialista = especialista.id;
+    this.intentosLlamado = 0;       // el consultorio tiene su propio contador 1/3 … 3/3
+    this.ubicacionLlamado = null;
+    this.llamadoEn = null;
+    this.derivadoEn = Date.now();
+  }
+  marcarAusente(){
+    if (!this.llamado) throw new Error(`${this.codigo} no está siendo llamado`);
+    this.estado = 'ausente'; this.finEn = Date.now();
+  }
+  finalizarAtencion(){
+    if (!this.llamado) throw new Error(`${this.codigo} no está siendo atendido`);
+    this.estado = 'finalizado'; this.finEn = Date.now();
+  }
+  toJSON(){ return {...this, tipo:this.tipo}; }
+  /** Crea la instancia correcta a partir de los datos guardados. */
+  static reconstruir(d){ return d.tipo === 'preferencial' ? new TurnoPreferencial(d) : new TurnoGeneral(d); }
+}
+
+/** Herencia: turno normal. */
+class TurnoGeneral extends Turno {
+  get tipo(){ return 'general'; }
+  obtenerPesoPrioridad(){ return 1; }
+}
+/** Herencia: turno prioritario (adulto mayor, gestante, discapacidad). */
+class TurnoPreferencial extends Turno {
+  get tipo(){ return 'preferencial'; }
+  obtenerPesoPrioridad(){ return 0; }
+}
+
+/** Guarda los datos (localStorage) y avisa a las demás pestañas (BroadcastChannel). */
+class SincronizadorEstado {
+  #claveStorage; #canal = null;
+  constructor(claveStorage, alCambiar){
+    this.#claveStorage = claveStorage;
+    if ('BroadcastChannel' in window){
+      this.#canal = new BroadcastChannel(claveStorage);
+      this.#canal.onmessage = () => alCambiar();
+    } else {
+      window.addEventListener('storage', e => { if (e.key === claveStorage) alCambiar(); });
+    }
+  }
+  guardar(datos){
+    try { localStorage.setItem(this.#claveStorage, JSON.stringify(datos)); } catch(e){}
+    this.#canal?.postMessage({tipo:'cambio', en:Date.now()});
+  }
+  cargar(){
+    try { return JSON.parse(localStorage.getItem(this.#claveStorage)); } catch(e){ return null; }
+  }
+}
+
+/** Cerebro del sistema: filas de recepción, agendas médicas y consultorios. */
+class GestorDigiturno {
+  static MAX_LLAMADOS = 3;
+  #turnos = []; #consecutivos = {}; #especialistas; #consultorios = {}; #seq = 0; #fecha = hoy(); #sync;
+
+  constructor(sincronizador, especialistas){
+    this.#sync = sincronizador;
+    this.#especialistas = especialistas;
+    this.recargar();
+  }
+
+  /* --- persistencia --- */
+  recargar(){
+    const d = this.#sync.cargar();
+    if (d && d.fecha === hoy()){ // cada día la numeración arranca de cero
+      this.#fecha = d.fecha; this.#seq = d.seq || 0;
+      this.#consecutivos = d.consecutivos || {};
+      this.#consultorios = d.consultorios || {};
+      this.#turnos = (d.turnos || []).map(Turno.reconstruir);
+    } else this.#vaciar();
+  }
+  #vaciar(){ this.#fecha = hoy(); this.#seq = 0; this.#consecutivos = {}; this.#consultorios = {}; this.#turnos = []; }
+  #persistir(){
+    this.#sync.guardar({fecha:this.#fecha, seq:this.#seq, consecutivos:this.#consecutivos, consultorios:this.#consultorios, turnos:this.#turnos});
+  }
+  /** Toda modificación lee lo último guardado, aplica el cambio y lo guarda (evita cruces entre pestañas). */
+  #operar(fn){ this.recargar(); const r = fn(); this.#persistir(); return r; }
+  #ordenar(lista){ return lista.sort((a,b) => a.obtenerPesoPrioridad() - b.obtenerPesoPrioridad() || a.creado - b.creado); }
+  #buscar(id){ const t = this.#turnos.find(t => t.id === +id); if (!t) throw new Error('Ese turno ya no existe'); return t; }
+  #nuevoTurno(paciente, documento, servicioId, tipo, creado = Date.now()){
+    const s = servicio(servicioId); if (!s) throw new Error('Servicio no válido');
+    const n = (this.#consecutivos[s.id] || 0) + 1;
+    this.#consecutivos[s.id] = n;
+    const datos = {id:++this.#seq, codigo:`${s.id}-${String(n).padStart(3,'0')}`, paciente, documento, servicio:s.id, creado};
+    const t = tipo === 'preferencial' ? new TurnoPreferencial(datos) : new TurnoGeneral(datos);
+    this.#turnos.push(t);
+    return t;
+  }
+
+  /* --- consultas --- */
+  get especialistas(){ return [...this.#especialistas]; }
+  especialista(id){ return this.#especialistas.find(e => e.id === id) || null; }
+  turno(id){ return this.#turnos.find(t => t.id === +id) || null; }
+  colaRecepcion(){ return this.#ordenar(this.#turnos.filter(t => t.etapa === 'recepcion' && t.enEspera)); }
+  posicionEnCola(id){ return this.colaRecepcion().findIndex(t => t.id === +id); }
+  turnoEnVentanilla(n){
+    return this.#turnos.find(t => t.etapa === 'recepcion' && t.llamado && t.ubicacionLlamado?.tipo === 'ventanilla' && t.ubicacionLlamado.numero === +n) || null;
+  }
+  obtenerAgendaMedico(idEsp){ return this.#ordenar(this.#turnos.filter(t => t.etapa === 'consultorio' && t.idEspecialista === idEsp && t.enEspera)); }
+  turnoEnConsultorioDe(idEsp){ return this.#turnos.find(t => t.etapa === 'consultorio' && t.idEspecialista === idEsp && t.llamado) || null; }
+  consultorioDe(idEsp){ const k = Object.keys(this.#consultorios).find(k => this.#consultorios[k] === idEsp); return k ? +k : null; }
+  ocupanteConsultorio(n){ return this.especialista(this.#consultorios[n]); }
+  llamadosRecientes(){ return this.#turnos.filter(t => t.llamadoEn).sort((a,b) => b.llamadoEn - a.llamadoEn); }
+  estadisticas(idEsp = null){
+    const ts = idEsp ? this.#turnos.filter(t => t.etapa === 'consultorio' && t.idEspecialista === idEsp) : this.#turnos;
+    const conLlamado = this.#turnos.filter(t => t.primerLlamado);
+    const prom = conLlamado.length ? conLlamado.reduce((s,t) => s + (t.primerLlamado - t.creado), 0) / conLlamado.length : 0;
+    return {
+      total: ts.length,
+      espera: ts.filter(t => t.enEspera).length,
+      atendidos: ts.filter(t => t.estado === 'finalizado').length,
+      ausentes: ts.filter(t => t.estado === 'ausente').length,
+      derivados: this.#turnos.filter(t => t.etapa === 'consultorio').length,
+      prom: Math.round(prom / 60000)
+    };
+  }
+
+  /* --- acciones --- */
+  crearTurno(paciente, documento, servicioId, tipo){
+    paciente = String(paciente || '').trim().replace(/\s+/g, ' ');
+    documento = String(documento || '').replace(/\D/g, '');
+    if (!paciente) throw new Error('Escriba el nombre del paciente');
+    if (documento.length < 5 || documento.length > 15) throw new Error('Escriba un número de documento válido (solo números)');
+    return this.#operar(() => this.#nuevoTurno(paciente, documento, servicioId, tipo));
+  }
+  llamarSiguienteRecepcion(ventanilla){
+    return this.#operar(() => {
+      const cur = this.turnoEnVentanilla(ventanilla);
+      if (cur) throw new Error(`Termine el turno ${cur.codigo} antes de llamar otro`);
+      const t = this.colaRecepcion()[0];
+      if (!t) throw new Error('No hay turnos en espera');
+      t.registrarLlamado({tipo:'ventanilla', numero:+ventanilla}, GestorDigiturno.MAX_LLAMADOS);
+      return t;
+    });
+  }
+  rellamarTurno(id){
+    return this.#operar(() => {
+      const t = this.#buscar(id);
+      if (!t.llamado) throw new Error(`${t.codigo} ya no está siendo llamado`);
+      t.registrarLlamado(t.ubicacionLlamado, GestorDigiturno.MAX_LLAMADOS);
+      return t;
+    });
+  }
+  marcarNoAsistio(id){
+    return this.#operar(() => {
+      const t = this.#buscar(id);
+      if (t.intentosLlamado < GestorDigiturno.MAX_LLAMADOS)
+        throw new Error(`Primero complete los ${GestorDigiturno.MAX_LLAMADOS} llamados (${t.intentosLlamado}/${GestorDigiturno.MAX_LLAMADOS})`);
+      t.marcarAusente();
+      return t;
+    });
+  }
+  finalizarTurno(id){
+    return this.#operar(() => { const t = this.#buscar(id); t.finalizarAtencion(); return t; });
+  }
+  derivarAConsultorio(id, idEsp){
+    return this.#operar(() => {
+      const t = this.#buscar(id), esp = this.especialista(idEsp);
+      if (!esp) throw new Error('Médico no encontrado');
+      if (servicio(t.servicio).soloRecepcion) throw new Error('Urgencias se usa solo para el registro administrativo en recepción');
+      t.asignarAEspecialista(esp);
+      return t;
+    });
+  }
+  ocuparConsultorio(idEsp, numero){
+    return this.#operar(() => {
+      const esp = this.especialista(idEsp);
+      if (!esp) throw new Error('Seleccione un médico');
+      numero = +numero;
+      if (!(numero >= 1 && numero <= CONSULTORIOS)) throw new Error('Seleccione un consultorio');
+      const otro = this.#consultorios[numero];
+      if (otro && otro !== idEsp) throw new Error(`El consultorio ${numero} ya está ocupado por ${this.especialista(otro)?.nombre || 'otro médico'}`);
+      for (const k of Object.keys(this.#consultorios)) if (this.#consultorios[k] === idEsp) delete this.#consultorios[k];
+      this.#consultorios[numero] = idEsp;
+      return numero;
+    });
+  }
+  liberarConsultorio(idEsp){
+    return this.#operar(() => {
+      for (const k of Object.keys(this.#consultorios)) if (this.#consultorios[k] === idEsp) delete this.#consultorios[k];
+    });
+  }
+  llamarSiguienteConsultorio(idEsp){
+    return this.#operar(() => {
+      const num = this.consultorioDe(idEsp);
+      if (!num) throw new Error('Primero ingrese a un consultorio');
+      const cur = this.turnoEnConsultorioDe(idEsp);
+      if (cur) throw new Error(`Termine el turno ${cur.codigo} antes de llamar otro`);
+      const t = this.obtenerAgendaMedico(idEsp)[0];
+      if (!t) throw new Error('No tiene pacientes en su agenda');
+      t.registrarLlamado({tipo:'consultorio', numero:num}, GestorDigiturno.MAX_LLAMADOS);
+      return t;
+    });
+  }
+}
+
+/** Sonido (timbre) y voz del televisor. */
+class NotificadorMultimedia {
+  #voz = null; #audio = null; #vistos = new Map();
+  constructor(){
+    if ('speechSynthesis' in window){ this.#elegirVoz(); speechSynthesis.onvoiceschanged = () => this.#elegirVoz(); }
+  }
+  #elegirVoz(){
+    const vs = speechSynthesis.getVoices();
+    this.#voz = ['es-CO','es-MX','es-US','es-419','es-ES'].map(l => vs.find(v => v.lang.replace('_','-') === l)).find(Boolean)
+      || vs.find(v => v.lang.toLowerCase().startsWith('es')) || null;
+  }
+  get sonidoActivo(){ return ses.get('dt-sonido') !== '0'; }
+  set sonidoActivo(v){ ses.set('dt-sonido', v ? '1' : '0'); }
+  get necesitaGesto(){ return this.sonidoActivo && navigator.userActivation && !navigator.userActivation.hasBeenActive; }
+
+  emitirTimbre(){
+    try {
+      this.#audio ||= new (window.AudioContext || window.webkitAudioContext)();
+      const ac = this.#audio;
+      if (ac.state === 'suspended') ac.resume();
+      const t0 = ac.currentTime;
+      [[880,0],[659,.3]].forEach(([f,d]) => {
+        const o = ac.createOscillator(), g = ac.createGain();
+        o.type = 'sine'; o.frequency.value = f;
+        g.gain.setValueAtTime(.0001, t0+d);
+        g.gain.exponentialRampToValueAtTime(.28, t0+d+.02);
+        g.gain.exponentialRampToValueAtTime(.0001, t0+d+.7);
+        o.connect(g).connect(ac.destination); o.start(t0+d); o.stop(t0+d+.75);
+      });
+    } catch(e){}
+  }
+  hablar(texto){
+    if (!('speechSynthesis' in window)) return;
+    const u = new SpeechSynthesisUtterance(texto);
+    u.lang = this.#voz ? this.#voz.lang : 'es-CO'; if (this.#voz) u.voice = this.#voz; u.rate = .92;
+    speechSynthesis.speak(u);
+  }
+  anunciarTurno(t, destino){
+    if (!this.sonidoActivo) return;
+    const [p, n] = t.codigo.split('-');
+    this.emitirTimbre();
+    setTimeout(() => this.hablar(`Turno ${p.split('').join(' ')}, ${n.split('').join(' ')}. ${t.paciente}. Por favor diríjase a ${destino.voz}`), 900);
+  }
+  /** Anuncia solo los llamados nuevos (o los rellamados) de los últimos 15 segundos. */
+  revisarLlamados(turnos, destinoDe){
+    const ahora = Date.now();
+    [...turnos].sort((a,b) => a.llamadoEn - b.llamadoEn).forEach(t => {
+      const k = `${t.id}:${t.etapa}`;
+      if (t.intentosLlamado > (this.#vistos.get(k) || 0)){
+        this.#vistos.set(k, t.intentosLlamado);
+        if (ahora - t.llamadoEn < 15000) this.anunciarTurno(t, destinoDe(t));
+      }
+    });
+  }
+}
+
+/** Conecta los botones de las pantallas con el gestor. */
+class ControladorInterfaz {
+  static RUTAS = [
+    ['inicio','home','Inicio'], ['totem','ticket','Tótem'], ['recepcion','headset','Recepción'],
+    ['consultorio','stethoscope','Consultorio'], ['tv','monitor','Pantalla TV'], ['todo','layout','Todo junto']
+  ];
+  #gestor; #notificador; #vistaActual = 'inicio'; #toastT; #modalT;
+
+  constructor(gestor, notificador){
+    this.#gestor = gestor;
+    this.#notificador = notificador;
+    document.getElementById('tabs').innerHTML = ControladorInterfaz.RUTAS
+      .map(([r,i,t]) => `<a href="#${r}" data-r="${r}">${ic(i)}<span>${t}</span></a>`).join('');
+    window.addEventListener('hashchange', () => this.#leerRuta());
+    document.addEventListener('click', e => {
+      const b = e.target.closest('[data-act]');
+      if (b && this.#acciones[b.dataset.act] && !b.disabled){ e.preventDefault(); this.#acciones[b.dataset.act](b.dataset); }
+    });
+    document.addEventListener('submit', e => e.preventDefault());
+    document.addEventListener('input', e => { if (e.target.id === 'tt-documento') e.target.value = e.target.value.replace(/\D/g, ''); });
+    document.getElementById('modal').addEventListener('click', e => { if (e.target.id === 'modal') this.cerrarModal(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') this.cerrarModal(); });
+    // El primer toque en la página desbloquea el audio: ocultar el aviso
+    const primero = () => { document.removeEventListener('pointerdown', primero); if (document.querySelector('.unlock')) setTimeout(() => this.render(), 0); };
+    document.addEventListener('pointerdown', primero);
+    this.#leerRuta();
+    setInterval(() => this.#reloj(), 1000);
+    setInterval(() => this.render(), 20000);
+  }
+
+  /** Llamado por el SincronizadorEstado cuando otra pestaña cambia algo. */
+  alCambiarDatos(){ this.#gestor.recargar(); this.render(); }
+
+  #leerRuta(){
+    const r = location.hash.slice(1);
+    this.#vistaActual = ControladorInterfaz.RUTAS.some(x => x[0] === r) ? r : 'inicio';
+    document.body.dataset.view = this.#vistaActual;
+    document.querySelectorAll('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.r === this.#vistaActual));
+    this.render();
+  }
+
+  /* --- helpers de UI --- */
+  toast(msg){
+    const el = document.getElementById('toast'); el.textContent = msg; el.classList.add('show');
+    clearTimeout(this.#toastT); this.#toastT = setTimeout(() => el.classList.remove('show'), 2800);
+  }
+  modal(html){ clearTimeout(this.#modalT); const m = document.getElementById('modal'); m.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`; m.hidden = false; }
+  cerrarModal(){ clearTimeout(this.#modalT); const m = document.getElementById('modal'); m.hidden = true; m.innerHTML = ''; }
+  alerta(titulo, msg){
+    this.modal(`<div class="alerta">${ic('alert')}<h3>${esc(titulo)}</h3><p class="muted">${esc(msg)}</p></div>
+      <button class="btn primary block" data-act="cerrarModal">Entendido</button>`);
+  }
+  #intentar(fn){ try { return fn(); } catch(err){ this.toast(err.message); return null; } finally { this.render(); } }
+
+  #destino(t){
+    const u = t.ubicacionLlamado;
+    if (u?.tipo === 'consultorio'){
+      const m = this.#gestor.especialista(t.idEspecialista);
+      return {tipo:'consultorio', texto:`Consultorio ${u.numero}`, corto:`Cons. ${u.numero}`, voz:`el consultorio ${u.numero}`, detalle: m ? `${m.nombre} · ${m.especialidad}` : 'Consultorio médico'};
+    }
+    return {tipo:'ventanilla', texto:`Ventanilla ${u?.numero ?? '—'}`, corto:`Vent. ${u?.numero ?? '—'}`, voz:`la ventanilla ${u?.numero ?? ''} de recepción`, detalle:'Recepción'};
+  }
+  #chipTipo(t, corto = false){ return t.tipo === 'preferencial' ? `<span class="chip pref">${ic('star')} ${corto ? 'Pref.' : 'Preferencial'}</span>` : ''; }
+  #doc(t){ return t.documento ? `<small class="doc">Doc. ${esc(t.documento)}</small>` : ''; }
+  #chipServicio(t){ const s = servicio(t.servicio); return `<span class="chip" style="color:${s.color}">${esc(s.nombre)}</span>`; }
+
+  /* --- render general --- */
+  render(){
+    const campos = this.#guardarCampos();
+    document.getElementById('v-inicio').innerHTML = this.#vInicio();
+    document.getElementById('totem').innerHTML = this.#vTotem();
+    document.getElementById('recepcion').innerHTML = this.#vRecepcion();
+    document.getElementById('consultorio').innerHTML = this.#vConsultorio();
+    document.getElementById('tv').innerHTML = this.#vTV();
+    this.#restaurarCampos(campos);
+    this.#reloj();
+    if (this.#vistaActual === 'tv' || this.#vistaActual === 'todo')
+      this.#notificador.revisarLlamados(this.#gestor.llamadosRecientes(), t => this.#destino(t));
+  }
+  // Conserva lo que el usuario está escribiendo/eligiendo cuando la vista se redibuja
+  #guardarCampos(){
+    const a = document.activeElement;
+    let sel = null; try { if (a && a.tagName === 'INPUT' && a.type === 'text') sel = [a.selectionStart, a.selectionEnd]; } catch(e){}
+    return {
+      vals: [...document.querySelectorAll('[data-keep]')].map(el => [el.id, el.type === 'radio' ? el.checked : el.value]),
+      foco: a?.id || null, sel
+    };
+  }
+  #restaurarCampos({vals, foco, sel}){
+    vals.forEach(([id, v]) => {
+      const el = document.getElementById(id); if (!el) return;
+      if (el.type === 'radio') el.checked = v;
+      else if (el.tagName !== 'SELECT' || [...el.options].some(o => o.value === v)) el.value = v;
+    });
+    const f = foco && document.getElementById(foco);
+    if (f && f !== document.activeElement){ f.focus(); if (sel) try { f.setSelectionRange(...sel); } catch(e){} }
+  }
+  #reloj(){
+    const d = new Date();
+    document.querySelectorAll('.js-hora').forEach(el => el.textContent = d.toLocaleTimeString('es-CO', {hour:'2-digit', minute:'2-digit', second:'2-digit'}));
+    document.querySelectorAll('.js-fecha').forEach(el => el.textContent = d.toLocaleDateString('es-CO', {weekday:'long', day:'numeric', month:'long'}));
+  }
+
+  /* --- vistas --- */
+  #vInicio(){
+    const s = this.#gestor.estadisticas();
+    return `
+    <div class="hero">
+      <div>
+        <h1>Gestión de turnos para la Clínica Boyacá</h1>
+        <p>El paciente saca su turno en el tótem, recepción lo llama y lo envía a la agenda de su médico, el médico lo llama desde su consultorio y la pantalla de la sala lo anuncia por voz.</p>
+        <div class="acts">
+          <a class="btn lg" href="#todo" style="color:var(--blue)">${ic('layout')} Ver todo junto</a>
+        </div>
+      </div>
+      <div class="hero-stats">
+        <div><b>${s.total}</b><span>Turnos de hoy</span></div>
+        <div><b>${s.espera}</b><span>En espera</span></div>
+        <div><b>${s.atendidos}</b><span>Atendidos</span></div>
+        <div><b>${s.prom} min</b><span>Espera promedio</span></div>
       </div>
     </div>
-    <div class="hero-stats">
-      <div><b>${s.total}</b><span>Turnos de hoy</span></div>
-      <div><b>${s.espera}</b><span>En espera</span></div>
-      <div><b>${s.atendidos}</b><span>Atendidos</span></div>
-      <div><b>${s.prom} min</b><span>Espera promedio</span></div>
+    <div class="steps">
+      <a class="card step" href="#totem"><div class="n">${ic('ticket')}</div><h3>1. Tótem</h3><p>El paciente escribe su nombre y su número de documento, elige general o preferencial y el servicio. Recibe su código (EXT-001…).</p></a>
+      <a class="card step" href="#recepcion"><div class="n">${ic('headset')}</div><h3>2. Recepción</h3><p>La ventanilla llama por prioridad, verifica datos y finaliza el trámite o envía al paciente a la agenda de su médico.</p></a>
+      <a class="card step" href="#consultorio"><div class="n">${ic('stethoscope')}</div><h3>3. Consultorio</h3><p>Cada médico elige su nombre y consultorio y ve solo sus propios pacientes. Hasta 3 llamados antes de marcar “No asistió”.</p></a>
+      <a class="card step" href="#tv"><div class="n">${ic('monitor')}</div><h3>4. Pantalla TV</h3><p>Anuncia con timbre y voz el código, el nombre y si debe ir a una ventanilla o a un consultorio.</p></a>
     </div>
-  </div>
-  <div class="steps">
-    <a class="card step" href="#totem"><div class="n">${ic('ticket')}</div><h3>1. Tótem</h3><p>El paciente elige el servicio y si es atención preferencial. Recibe su ticket con el número.</p></a>
-    <a class="card step" href="#recepcion"><div class="n">${ic('headset')}</div><h3>2. Recepción</h3><p>Cada ventanilla llama al siguiente, lo atiende, lo vuelve a llamar, lo transfiere o lo marca como no presentado.</p></a>
-    <a class="card step" href="#tv"><div class="n">${ic('monitor')}</div><h3>3. Pantalla TV</h3><p>Muestra el turno llamado y la ventanilla, con sonido y voz: “Turno U R G, 0 0 5…”.</p></a>
-  </div>
-  <div class="card tips">
-    ${ic('info')}
-    <div>
-      <b>Cómo probarlo</b>
-      <ul>
-        <li>Abre la <a href="#tv" target="_blank">Pantalla TV en otra pestaña</a> (o en otro monitor) y deja la Recepción aquí: se sincronizan al instante.</li>
-        <li>Abre más pestañas de Recepción para simular varias ventanillas atendiendo al mismo tiempo.</li>
-        <li>Toca la pantalla TV una vez para que el navegador permita el sonido y la voz.</li>
-        <li>Los datos se guardan solo en este navegador y se reinician cada día. <button class="btn" style="padding:4px 10px;font-size:13px;margin-left:4px" data-act="reiniciar">${ic('refresh')} Reiniciar demo</button></li>
-      </ul>
-    </div>
-  </div>`;
-}
-
-function vTotem(){
-  return `
-  <div class="totem-head">
-    <h2>Bienvenido</h2>
-    <p>Toque el servicio al que desea ingresar</p>
-  </div>
-  <div class="areas">
-    ${AREAS.map(a => {
-      const n = cola(a.id).length;
-      return `<button class="area" style="--c:${a.color}" data-act="totemArea" data-id="${a.id}">
-        <div class="ico">${ic(a.icono)}</div>
-        <b>${a.nombre}</b>
-        <small>${n === 0 ? 'Sin espera' : n === 1 ? '1 persona en espera' : n + ' personas en espera'}</small>
-      </button>`;
-    }).join('')}
-  </div>`;
-}
-
-let loginArea = 1;
-function sesion(){ const v = ses.get('dt-ventanilla'); if (!v) return null; const [a,n] = v.split(':').map(Number); return area(a) && n <= area(a).ventanillas ? {areaId:a, num:n} : null; }
-
-function vRecepcion(){
-  const s = sesion();
-  if (!s){
-    const a = area(loginArea);
-    return `
-    <div class="card login">
-      <h2 class="title">Ingreso de recepción</h2>
-      <p class="muted">En el sistema real cada usuario entra con su clave y su ventanilla ya viene asignada. Para la demo, elija una.</p>
-      <div class="seg">${AREAS.map(x => `<button class="${x.id === a.id ? 'on' : ''}" data-act="recArea" data-id="${x.id}">${x.nombre}</button>`).join('')}</div>
-      <div class="vent-list">
-        ${Array.from({length:a.ventanillas}, (_,i) => i+1).map(n => {
-          const cur = actualDe(a.id, n);
-          return `<button class="vent" data-act="recEntrar" data-a="${a.id}" data-n="${n}">
-            <b>Ventanilla ${n}</b><small>${cur ? 'Atendiendo ' + cur.numero : 'Disponible'}</small></button>`;
-        }).join('')}
+    <div class="card tips">
+      ${ic('info')}
+      <div>
+        <b>Cómo probarlo</b>
+        <ul>
+          <li>Abra la <a href="#tv" target="_blank">Pantalla TV</a>, la <a href="#recepcion" target="_blank">Recepción</a> y el <a href="#consultorio" target="_blank">Consultorio</a> en pestañas distintas: se comunican al instante (BroadcastChannel).</li>
+          <li>Abra dos pestañas de Consultorio con dos médicos de Consulta Externa: cada uno ve solo su agenda, y no pueden usar el mismo consultorio.</li>
+          <li>Toque la pantalla TV una vez para que el navegador permita el sonido y la voz.</li>
+          <li>Los datos se guardan solo en este navegador (localStorage) y se reinician cada día.</li>
+        </ul>
       </div>
     </div>`;
   }
-  const a = area(s.areaId), cur = actualDe(s.areaId, s.num), q = cola(s.areaId), st = stats(s.areaId);
-  let actual;
-  if (!cur){
-    actual = `<div class="empty">${ic('users')}<div>Sin turno en curso</div></div>
-      <button class="btn primary lg block" data-act="llamar" ${q.length ? '' : 'disabled'}>${ic('megaphone')} ${q.length ? 'Llamar siguiente · ' + q[0].numero : 'No hay turnos en espera'}</button>`;
-  } else {
-    const chips = `<span class="chip ${cur.estado === 'atencion' ? 'ok' : 'blue'}">${cur.estado === 'atencion' ? 'En atención desde ' + hora(cur.atendidoEn) : 'Llamado' + (cur.llamados > 1 ? ' · ' + cur.llamados + ' veces' : '')}</span>
-      ${cur.tipo === 'preferencial' ? `<span class="chip pref">${ic('star')} Preferencial</span>` : ''}
-      <span class="chip">${ic('clock')} Llegó ${hora(cur.creado)}</span>`;
-    const acts = cur.estado === 'llamado'
-      ? `<button class="btn ok lg wide" data-act="atender">${ic('play')} Iniciar atención</button>
-         <button class="btn" data-act="rellamar">${ic('repeat')} Volver a llamar</button>
-         <button class="btn" data-act="transferir">${ic('swap')} Transferir</button>
-         <button class="btn danger wide" data-act="noPresento">${ic('x')} No se presentó</button>`
-      : `<button class="btn primary lg wide" data-act="finalizar">${ic('check')} Finalizar atención</button>
-         <button class="btn wide" data-act="transferir">${ic('swap')} Transferir a otra ventanilla</button>`;
-    actual = `<div class="lbl">Turno actual</div><div class="big num">${cur.numero}</div><div class="meta">${chips}</div><div class="acts">${acts}</div>`;
+
+  #vTotem(){
+    const cola = this.#gestor.colaRecepcion();
+    return `
+    <div class="totem-head">
+      <h2>Bienvenido</h2>
+      <p>Escriba sus datos, elija el tipo de atención y toque el servicio</p>
+    </div>
+    <form class="card totem-form" autocomplete="off">
+      <div class="fld-row">
+        <label class="fld"><span>Nombre completo</span>
+          <input type="text" id="tt-paciente" data-keep maxlength="60" autocomplete="off" placeholder="Ej: María López"></label>
+        <label class="fld"><span>Número de documento</span>
+          <input type="text" id="tt-documento" data-keep maxlength="15" inputmode="numeric" autocomplete="off" placeholder="Ej: 1049123456"></label>
+      </div>
+      <div class="tipo-sel" role="radiogroup" aria-label="Tipo de atención">
+        <label><input type="radio" name="tt-tipo" id="tt-general" value="general" data-keep checked>
+          <span>${ic('user')}<b>General</b><small>Por orden de llegada</small></span></label>
+        <label><input type="radio" name="tt-tipo" id="tt-pref" value="preferencial" data-keep>
+          <span>${ic('star')}<b>Preferencial</b><small>Adulto mayor, gestante o discapacidad</small></span></label>
+      </div>
+    </form>
+    <div class="areas">
+      ${SERVICIOS.map(s => {
+        const n = cola.filter(t => t.servicio === s.id).length;
+        return `<button class="area" style="--c:${s.color}" data-act="totemServicio" data-id="${s.id}">
+          <div class="ico">${ic(s.icono)}</div>
+          <b>${s.nombre}</b><em>${s.id}</em>
+          <small>${n === 0 ? 'Sin espera' : n === 1 ? '1 persona en espera' : n + ' personas en espera'}</small>
+        </button>`;
+      }).join('')}
+    </div>`;
   }
-  return `
-  <div class="rec-top">
-    <div class="rec-who" style="--c:${a.color}">
-      <div class="ico">${ic(a.icono)}</div>
-      <div><b>${a.nombre} · Ventanilla ${s.num}</b><span class="muted" style="font-size:13px">Usuario demo</span></div>
-    </div>
-    <button class="btn" data-act="recSalir">${ic('logout')} Cambiar ventanilla</button>
-  </div>
-  <div class="rec-grid">
-    <div>
-      <div class="card actual" style="--c:${a.color}">${actual}</div>
-      <div class="stats">
-        <div class="card stat"><b>${st.espera}</b><span>En espera</span></div>
-        <div class="card stat"><b>${st.atendidos}</b><span>Atendidos</span></div>
-        <div class="card stat"><b>${st.prom}′</b><span>Espera prom.</span></div>
-      </div>
-    </div>
-    <div class="card cola">
-      <h3>Cola de ${a.nombre} <span class="chip">${q.length}</span></h3>
-      ${q.length ? `<ol>${q.map((t,i) => `<li class="${i === 0 ? 'next' : ''}">
-          <span class="n num">${t.numero}</span>
-          ${t.tipo === 'preferencial' ? `<span class="chip pref">${ic('star')} Pref.</span>` : i === 0 ? '<span class="chip blue">Siguiente</span>' : ''}
-          <span class="w">${ic('clock')} ${hace(t.creado)}</span></li>`).join('')}</ol>`
-        : `<div class="empty" style="text-align:center">${ic('check')}<div>Nadie en espera</div><div style="font-size:13px;margin-top:4px">Saque turnos desde el <a href="#totem">Tótem</a>.</div></div>`}
-    </div>
-  </div>`;
-}
 
-function tvArea(){ return +(ses.get('dt-tv-area') || 0); }
-function turnosTV(){
-  const f = tvArea();
-  return state.turnos.filter(t => t.llamadoEn && (!f || t.areaId === f)).sort((a,b) => b.llamadoEn - a.llamadoEn);
-}
-const sonidoOn = () => ses.get('dt-sonido') !== '0';
-const necesitaGesto = () => sonidoOn() && navigator.userActivation && !navigator.userActivation.hasBeenActive;
+  /** Tarjeta del turno en curso, compartida por Recepción y Consultorio. */
+  #tarjetaActual(cur, enRecepcion){
+    const max = GestorDigiturno.MAX_LLAMADOS, lleno = cur.intentosLlamado >= max;
+    const urg = servicio(cur.servicio).soloRecepcion;
+    const chips = `<span class="chip ${lleno ? 'warn' : 'blue'}">${ic('megaphone')} Llamado ${cur.intentosLlamado}/${max}</span>
+      ${this.#chipTipo(cur)} ${this.#chipServicio(cur)}
+      <span class="chip">${ic('clock')} Llegó ${hora(cur.creado)}</span>`;
+    const acts = `
+      <button class="btn" data-act="rellamar" data-id="${cur.id}" ${lleno ? 'disabled title="Ya se completaron los 3 llamados"' : ''}>${ic('repeat')} Rellamar (${cur.intentosLlamado}/${max})</button>
+      <button class="btn danger" data-act="noAsistio" data-id="${cur.id}" ${lleno ? '' : `disabled title="Disponible al completar ${max} llamados"`}>${ic('x')} No asistió</button>
+      ${enRecepcion
+        ? `<button class="btn primary lg wide" data-act="agendaModal" data-id="${cur.id}" ${urg ? 'disabled' : ''}>${ic('calendar')} Enviar a agenda médica</button>
+           <button class="btn ok wide" data-act="finalizar" data-id="${cur.id}">${ic('check')} Finalizar trámite en recepción</button>
+           ${urg ? '<p class="nota wide">Urgencias: solo registro administrativo en recepción.</p>' : ''}`
+        : `<button class="btn ok lg wide" data-act="finalizar" data-id="${cur.id}">${ic('check')} Finalizar atención</button>`}`;
+    return `<div class="lbl">Turno actual</div><div class="big num">${cur.codigo}</div>
+      <div class="pac">${esc(cur.paciente)}${this.#doc(cur)}</div>
+      <div class="meta">${chips}</div>
+      ${lleno ? `<p class="nota">Se completaron los ${max} llamados. Si el paciente no se acerca, márquelo como “No asistió”.</p>` : ''}
+      <div class="acts">${acts}</div>`;
+  }
+  #listaTurnos(lista, vacio){
+    return lista.length ? `<ol>${lista.map((t,i) => `<li class="${i === 0 ? 'next' : ''}">
+        <span class="n num">${t.codigo}</span>
+        <span class="p">${esc(t.paciente)}</span>
+        ${this.#chipTipo(t, true)}
+        <span class="w">${ic('clock')} ${hace(t.derivadoEn || t.creado)}</span></li>`).join('')}</ol>`
+      : `<div class="empty" style="text-align:center">${ic('check')}<div>${vacio}</div></div>`;
+  }
 
-function vTV(){
-  const ls = turnosTV(), f = tvArea(), titulo = f ? area(f).nombre : 'Sala de espera';
-  // En grande: el último llamado que sigue activo; los finalizados pasan a la lista
-  const top = ls.find(t => ACTIVOS.includes(t.estado)) || ls[0];
-  const main = top
-    ? `<div class="tv-main ${Date.now() - top.llamadoEn < 4000 ? 'nuevo' : ''}" style="--c:${area(top.areaId).color}">
-        <div class="lbl">Turno</div>
-        <div class="big num">${top.numero}</div>
-        <div class="dest">${ic('arrow')} Ventanilla ${top.ventanilla}</div>
-        <div class="area-n">${area(top.areaId).nombre}${top.estado === 'atencion' ? ' · en atención' : ''}</div>
-      </div>`
-    : `<div class="tv-main vacio" style="--c:var(--blue)">${ic('monitor')}<div class="lbl">Esperando llamados…</div></div>`;
-  const resto = ls.filter(t => t !== top).slice(0, 6);
-  return `
-  <div class="tv-box">
-    <div class="tv-top">
-      <div class="brand"><img src="logo.png" alt="" onerror="this.remove()"><div><strong>Clínica Boyacá</strong><span>${titulo}</span></div></div>
-      <div class="tv-tools">
-        <select data-change="tvArea" aria-label="Área de la pantalla">
-          <option value="0">Todas las áreas</option>
-          ${AREAS.map(a => `<option value="${a.id}" ${a.id === f ? 'selected' : ''}>${a.nombre}</option>`).join('')}
-        </select>
-        <button class="${sonidoOn() ? 'on' : ''}" data-act="sonido" title="Sonido y voz" aria-label="Sonido y voz">${ic(sonidoOn() ? 'volume' : 'mute')}</button>
-        <button class="hide-sm" data-act="pantallaCompleta" title="Pantalla completa" aria-label="Pantalla completa">${ic('expand')}</button>
-      </div>
-      <div class="tv-clock"><b class="js-hora num"></b><span class="js-fecha"></span></div>
-    </div>
-    ${necesitaGesto() ? `<button class="unlock" data-act="desbloquear">${ic('volume')} Toque aquí para activar el sonido y la voz</button>` : ''}
-    <div class="tv-body">
-      ${main}
-      <div class="tv-side">
-        <h3>Últimos llamados</h3>
-        ${resto.length ? resto.map(t => `<div class="tv-row" style="--c:${area(t.areaId).color}">
-            <b>${t.numero}</b><span>${area(t.areaId).nombre}</span><em>Vent. ${t.ventanilla}</em></div>`).join('')
-          : '<span style="color:rgba(255,255,255,.5);font-size:14px">Aún no hay más llamados.</span>'}
-      </div>
-    </div>
-    <div class="tv-ticker"><div>Por favor esté atento al llamado de su turno · Tenga a mano su documento de identidad · Los turnos preferenciales (adultos mayores, gestantes y personas con discapacidad) se atienden primero · Gracias por su paciencia</div></div>
-  </div>`;
-}
-
-function reloj(){
-  const d = new Date();
-  document.querySelectorAll('.js-hora').forEach(el => el.textContent = d.toLocaleTimeString('es-CO', {hour:'2-digit', minute:'2-digit', second:'2-digit'}));
-  document.querySelectorAll('.js-fecha').forEach(el => el.textContent = d.toLocaleDateString('es-CO', {weekday:'long', day:'numeric', month:'long'}));
-}
-
-let voz = null, actx = null;
-function elegirVoz(){
-  if (!('speechSynthesis' in window)) return;
-  const vs = speechSynthesis.getVoices();
-  voz = ['es-CO','es-MX','es-US','es-419','es-ES'].map(l => vs.find(v => v.lang.replace('_','-') === l)).find(Boolean)
-     || vs.find(v => v.lang.toLowerCase().startsWith('es')) || null;
-}
-if ('speechSynthesis' in window){ elegirVoz(); speechSynthesis.onvoiceschanged = elegirVoz; }
-
-function campana(){
-  try {
-    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
-    if (actx.state === 'suspended') actx.resume();
-    const t0 = actx.currentTime;
-    [[880,0],[659,.3]].forEach(([f,d]) => {
-      const o = actx.createOscillator(), g = actx.createGain();
-      o.type = 'sine'; o.frequency.value = f;
-      g.gain.setValueAtTime(.0001, t0+d);
-      g.gain.exponentialRampToValueAtTime(.28, t0+d+.02);
-      g.gain.exponentialRampToValueAtTime(.0001, t0+d+.7);
-      o.connect(g).connect(actx.destination); o.start(t0+d); o.stop(t0+d+.75);
-    });
-  } catch(e){}
-}
-function textoAnuncio(t){
-  const [p, n] = t.numero.split('-');
-  return `Turno ${p.split('').join(' ')}, ${n.split('').join(' ')}. Diríjase a ${area(t.areaId).nombre}, ventanilla ${t.ventanilla}`;
-}
-function hablar(texto){
-  if (!('speechSynthesis' in window)) return;
-  const u = new SpeechSynthesisUtterance(texto);
-  u.lang = voz ? voz.lang : 'es-CO'; if (voz) u.voice = voz; u.rate = .92;
-  speechSynthesis.speak(u);
-}
-function anunciar(t){
-  if (!sonidoOn()) return;
-  campana();
-  setTimeout(() => hablar(textoAnuncio(t)), 900);
-}
-const vistos = new Map();
-function revisarAnuncios(){
-  if (ruta !== 'tv' && ruta !== 'todo') return;
-  const f = tvArea(), now = Date.now();
-  state.turnos.filter(t => t.llamados).sort((a,b) => a.llamadoEn - b.llamadoEn).forEach(t => {
-    if (t.llamados > (vistos.get(t.id) || 0)){
-      vistos.set(t.id, t.llamados);
-      if ((!f || t.areaId === f) && now - t.llamadoEn < 15000) anunciar(t);
+  #sesionVentanilla(){ const n = +ses.get('dt-ventanilla'); return n >= 1 && n <= VENTANILLAS ? n : null; }
+  #vRecepcion(){
+    const g = this.#gestor, v = this.#sesionVentanilla();
+    if (!v){
+      return `
+      <div class="card login">
+        <h2 class="title">Ingreso de recepción</h2>
+        <p class="muted">En el sistema real cada recepcionista entra con su usuario. Para la demo, elija su ventanilla.</p>
+        <div class="vent-list">
+          ${Array.from({length:VENTANILLAS}, (_,i) => i+1).map(n => {
+            const cur = g.turnoEnVentanilla(n);
+            return `<button class="vent" data-act="recEntrar" data-n="${n}"><b>Ventanilla ${n}</b><small>${cur ? 'Atendiendo ' + cur.codigo : 'Disponible'}</small></button>`;
+          }).join('')}
+        </div>
+      </div>`;
     }
-  });
-}
+    const cur = g.turnoEnVentanilla(v), cola = g.colaRecepcion(), st = g.estadisticas();
+    const actual = cur ? this.#tarjetaActual(cur, true)
+      : `<div class="empty">${ic('users')}<div>Sin turno en curso</div></div>
+         <button class="btn primary lg block" data-act="llamarRecepcion" ${cola.length ? '' : 'disabled'}>${ic('megaphone')} ${cola.length ? 'Llamar siguiente · ' + cola[0].codigo : 'No hay turnos en espera'}</button>`;
+    return `
+    <div class="rec-top">
+      <div class="rec-who" style="--c:var(--blue)">
+        <div class="ico">${ic('headset')}</div>
+        <div><b>Recepción · Ventanilla ${v}</b><span class="muted" style="font-size:13px">Usuario demo</span></div>
+      </div>
+      <button class="btn" data-act="recSalir">${ic('logout')} Cambiar ventanilla</button>
+    </div>
+    <div class="rec-grid">
+      <div>
+        <div class="card actual" style="--c:${cur ? servicio(cur.servicio).color : 'var(--blue)'}">${actual}</div>
+        <div class="stats">
+          <div class="card stat"><b>${cola.length}</b><span>En fila</span></div>
+          <div class="card stat"><b>${st.derivados}</b><span>Enviados a médicos</span></div>
+          <div class="card stat"><b>${st.prom}′</b><span>Espera prom.</span></div>
+        </div>
+      </div>
+      <div class="card cola">
+        <h3>Fila de recepción <span class="chip">${cola.length}</span></h3>
+        ${this.#listaTurnos(cola, 'Nadie en espera. Saque turnos desde el Tótem.')}
+      </div>
+    </div>`;
+  }
 
+  #sesionMedico(){
+    const id = ses.get('dt-medico'), m = id && this.#gestor.especialista(id);
+    const num = m && this.#gestor.consultorioDe(id);
+    return num ? {medico:m, consultorio:num} : null;
+  }
+  #vConsultorio(){
+    const g = this.#gestor, s = this.#sesionMedico();
+    if (!s){
+      return `
+      <div class="card login">
+        <h2 class="title">Ingreso al consultorio</h2>
+        <p class="muted">Seleccione su nombre y el consultorio donde atiende hoy. Solo verá y podrá llamar a sus propios pacientes.</p>
+        <label class="fld"><span>Médico</span>
+          <select id="med-sel" data-keep>${g.especialistas.map(m => `<option value="${m.id}">${esc(m.nombre)} — ${esc(m.especialidad)}</option>`).join('')}</select></label>
+        <label class="fld"><span>Consultorio</span>
+          <select id="cons-sel" data-keep>${Array.from({length:CONSULTORIOS}, (_,i) => i+1).map(n => {
+            const o = g.ocupanteConsultorio(n);
+            return `<option value="${n}">Consultorio ${n}${o ? ' · ocupado por ' + esc(o.nombre) : ''}</option>`;
+          }).join('')}</select></label>
+        <button class="btn primary lg block" data-act="medEntrar">${ic('door')} Ingresar al consultorio</button>
+        <div class="cons-grid">
+          ${Array.from({length:CONSULTORIOS}, (_,i) => i+1).map(n => {
+            const o = g.ocupanteConsultorio(n);
+            return `<div class="cons ${o ? 'ocup' : ''}"><b>${n}</b><small>${o ? esc(o.nombre) : 'Libre'}</small></div>`;
+          }).join('')}
+        </div>
+      </div>`;
+    }
+    const {medico:m, consultorio:num} = s;
+    const cur = g.turnoEnConsultorioDe(m.id), agenda = g.obtenerAgendaMedico(m.id), st = g.estadisticas(m.id);
+    const sv = servicio(m.servicio);
+    const actual = cur ? this.#tarjetaActual(cur, false)
+      : `<div class="empty">${ic('users')}<div>Sin paciente en consulta</div></div>
+         <button class="btn primary lg block" data-act="llamarConsultorio" ${agenda.length ? '' : 'disabled'}>${ic('megaphone')} ${agenda.length ? 'Llamar siguiente · ' + agenda[0].codigo : 'Agenda vacía'}</button>`;
+    return `
+    <div class="rec-top">
+      <div class="rec-who" style="--c:${sv.color}">
+        <div class="ico">${ic('stethoscope')}</div>
+        <div><b>${esc(m.nombre)} · Consultorio ${num}</b><span class="muted" style="font-size:13px">${esc(m.especialidad)} (${sv.id})</span></div>
+      </div>
+      <button class="btn" data-act="medSalir">${ic('logout')} Salir y liberar consultorio</button>
+    </div>
+    <div class="rec-grid">
+      <div>
+        <div class="card actual" style="--c:${sv.color}">${actual}</div>
+        <div class="stats">
+          <div class="card stat"><b>${agenda.length}</b><span>En mi agenda</span></div>
+          <div class="card stat"><b>${st.atendidos}</b><span>Atendidos</span></div>
+          <div class="card stat"><b>${st.ausentes}</b><span>No asistieron</span></div>
+        </div>
+      </div>
+      <div class="card cola">
+        <h3>Mi agenda <span class="chip">${agenda.length}</span></h3>
+        ${this.#listaTurnos(agenda, 'No tiene pacientes agendados. Recepción se los envía con “Enviar a agenda médica”.')}
+      </div>
+    </div>`;
+  }
 
-function render(){
-  document.getElementById('v-inicio').innerHTML = vInicio();
-  document.getElementById('totem').innerHTML = vTotem();
-  document.getElementById('recepcion').innerHTML = vRecepcion();
-  document.getElementById('tv').innerHTML = vTV();
-  reloj();
-  revisarAnuncios();
-}
+  #vTV(){
+    const ls = this.#gestor.llamadosRecientes(), n = this.#notificador;
+    const top = ls.find(t => t.llamado) || ls[0];
+    let main;
+    if (top){
+      const d = this.#destino(top);
+      main = `<div class="tv-main ${Date.now() - top.llamadoEn < 4000 ? 'nuevo' : ''}" style="--c:${servicio(top.servicio).color}">
+        <div class="lbl">Turno</div>
+        <div class="big num">${top.codigo}</div>
+        <div class="pac">${esc(top.paciente)}</div>
+        <div class="dest ${d.tipo}">${ic(d.tipo === 'consultorio' ? 'stethoscope' : 'headset')} ${d.texto}</div>
+        <div class="area-n">${esc(d.detalle)}${top.llamado ? '' : ' · atendido'}</div>
+      </div>`;
+    } else main = `<div class="tv-main vacio" style="--c:var(--blue)">${ic('monitor')}<div class="lbl">Esperando llamados…</div></div>`;
+    const resto = ls.filter(t => t !== top).slice(0, 6);
+    return `
+    <div class="tv-box">
+      <div class="tv-top">
+        <div class="brand"><img src="logo.png" alt="" onerror="this.remove()"><div><strong>Clínica Boyacá</strong><span>Sala de espera</span></div></div>
+        <div class="tv-tools">
+          <button class="${n.sonidoActivo ? 'on' : ''}" data-act="sonido" title="Sonido y voz" aria-label="Sonido y voz">${ic(n.sonidoActivo ? 'volume' : 'mute')}</button>
+          <button class="hide-sm" data-act="pantallaCompleta" title="Pantalla completa" aria-label="Pantalla completa">${ic('expand')}</button>
+        </div>
+        <div class="tv-clock"><b class="js-hora num"></b><span class="js-fecha"></span></div>
+      </div>
+      ${n.necesitaGesto ? `<button class="unlock" data-act="desbloquear">${ic('volume')} Toque aquí para activar el sonido y la voz</button>` : ''}
+      <div class="tv-body">
+        ${main}
+        <div class="tv-side">
+          <h3>Últimos llamados</h3>
+          ${resto.length ? resto.map(t => { const d = this.#destino(t); return `<div class="tv-row" style="--c:${servicio(t.servicio).color}">
+              <b>${t.codigo}</b><span>${esc(t.paciente)}</span><em class="${d.tipo}">${d.corto}</em></div>`; }).join('')
+            : '<span style="color:rgba(255,255,255,.5);font-size:14px">Aún no hay más llamados.</span>'}
+        </div>
+      </div>
+      <div class="tv-ticker"><div>Por favor esté atento al llamado de su turno · Si lo llaman a una ventanilla acérquese a recepción; si lo llaman a un consultorio diríjase al número indicado · Los turnos preferenciales (adultos mayores, gestantes y personas con discapacidad) se atienden primero · Gracias por su paciencia</div></div>
+    </div>`;
+  }
 
-/*Aciones*/
+  #mostrarTicket(t){
+    const s = servicio(t.servicio), antes = this.#gestor.posicionEnCola(t.id);
+    this.modal(`
+      <div class="ticket" style="--c:${s.color}">
+        <img src="logo.png" alt="" onerror="this.remove()">
+        <div class="lbl">Su turno</div>
+        <div class="big num">${t.codigo}</div>
+        <div class="pac">${esc(t.paciente)}${this.#doc(t)}</div>
+        <div><b>${s.nombre}</b>${t.tipo === 'preferencial' ? ' · <span class="chip pref">Preferencial</span>' : ''}</div>
+        <div class="det">${new Date(t.creado).toLocaleDateString('es-CO', {day:'numeric', month:'long', year:'numeric'})} · ${hora(t.creado)}</div>
+        <div class="wait">${antes <= 0 ? 'Usted es el siguiente' : antes === 1 ? '1 persona antes de usted' : antes + ' personas antes de usted'}</div>
+      </div>
+      <div class="row">
+        <button class="btn" data-act="imprimir" data-id="${t.id}">${ic('printer')} Imprimir</button>
+        <button class="btn primary" data-act="cerrarModal">${ic('check')} Listo</button>
+      </div>
+      <div class="bar"><i></i></div>`);
+    this.#modalT = setTimeout(() => this.cerrarModal(), 12000);
+  }
 
-function conTurnoActual(fn){
-  return () => {
-    const s = sesion(); if (!s) return;
-    const t = actualDe(s.areaId, s.num); if (!t) return toast('Ese turno ya no está en su ventanilla');
-    fn(t, s); guardar();
+  /* --- acciones de los botones --- */
+  #acciones = {
+    cerrarModal: () => this.cerrarModal(),
+
+    totemServicio: d => {
+      const inp = document.getElementById('tt-paciente'), doc = document.getElementById('tt-documento');
+      const tipo = document.getElementById('tt-pref')?.checked ? 'preferencial' : 'general';
+      if (!inp.value.trim()){ this.toast('Escriba su nombre completo'); inp.focus(); return; }
+      const nDoc = doc.value.replace(/\D/g, '');
+      if (nDoc.length < 5 || nDoc.length > 15){ this.toast('Escriba su número de documento (solo números)'); doc.focus(); return; }
+      const nombre = inp.value;
+      inp.value = ''; doc.value = ''; document.getElementById('tt-general').checked = true; document.activeElement?.blur();
+      const t = this.#intentar(() => this.#gestor.crearTurno(nombre, nDoc, d.id, tipo));
+      if (t) this.#mostrarTicket(t);
+    },
+    imprimir: d => {
+      const t = this.#gestor.turno(d.id); if (!t) return; const s = servicio(t.servicio);
+      document.getElementById('ticket-print').innerHTML = `<img src="logo.png" alt=""><p><b>Sociedad Clínica Boyacá</b></p><p>Su turno</p>
+        <div class="big">${t.codigo}</div><p>${esc(t.paciente)}</p>${t.documento ? `<p>Doc. ${esc(t.documento)}</p>` : ''}<p><b>${s.nombre}</b>${t.tipo === 'preferencial' ? ' · Preferencial' : ''}</p>
+        <p>${new Date(t.creado).toLocaleString('es-CO')}</p><p>Esté atento a la pantalla</p>`;
+      clearTimeout(this.#modalT);
+      window.print();
+    },
+
+    recEntrar: d => { ses.set('dt-ventanilla', d.n); this.render(); this.toast(`Ingresó a la ventanilla ${d.n}`); },
+    recSalir: () => { ses.set('dt-ventanilla', null); this.render(); },
+    llamarRecepcion: () => {
+      const t = this.#intentar(() => this.#gestor.llamarSiguienteRecepcion(this.#sesionVentanilla()));
+      if (t) this.toast(`Llamando ${t.codigo} (1/${GestorDigiturno.MAX_LLAMADOS})`);
+    },
+    agendaModal: d => {
+      const t = this.#gestor.turno(d.id); if (!t) return;
+      const meds = this.#gestor.especialistas.sort((a,b) => (b.servicio === t.servicio) - (a.servicio === t.servicio));
+      this.modal(`
+        <h3>Enviar ${t.codigo} a agenda médica</h3>
+        <p class="muted">${esc(t.paciente)}${t.documento ? ' · Doc. ' + esc(t.documento) : ''} · ${servicio(t.servicio).nombre}. Elija el médico que lo atenderá.</p>
+        <div class="opts">
+          ${meds.map(m => {
+            const num = this.#gestor.consultorioDe(m.id), n = this.#gestor.obtenerAgendaMedico(m.id).length;
+            return `<button class="opt" data-act="derivar" data-id="${t.id}" data-esp="${m.id}">
+              <span class="ico" style="color:${servicio(m.servicio).color}">${ic('stethoscope')}</span>
+              <span><b>${esc(m.nombre)}</b><small>${esc(m.especialidad)} · ${num ? 'Consultorio ' + num : 'Aún sin consultorio'} · ${n} en agenda</small></span>
+              ${m.servicio === t.servicio ? '<span class="chip ok" style="margin-left:auto">Recomendado</span>' : ''}</button>`;
+          }).join('')}
+        </div>
+        <button class="btn block" data-act="cerrarModal">Cancelar</button>`);
+    },
+    derivar: d => {
+      this.cerrarModal();
+      const t = this.#intentar(() => this.#gestor.derivarAConsultorio(d.id, d.esp));
+      if (t) this.toast(`${t.codigo} enviado a la agenda de ${this.#gestor.especialista(d.esp).nombre}`);
+    },
+
+    medEntrar: () => {
+      const id = document.getElementById('med-sel').value, num = document.getElementById('cons-sel').value;
+      try {
+        this.#gestor.ocuparConsultorio(id, num);
+        ses.set('dt-medico', id);
+        this.toast(`${this.#gestor.especialista(id).nombre} ingresó al consultorio ${num}`);
+        this.render();
+      } catch(err){ this.render(); this.alerta('Consultorio no disponible', err.message); }
+    },
+    medSalir: () => {
+      const id = ses.get('dt-medico');
+      if (id) this.#gestor.liberarConsultorio(id);
+      ses.set('dt-medico', null); this.render();
+    },
+    llamarConsultorio: () => {
+      const s = this.#sesionMedico(); if (!s) return this.render();
+      const t = this.#intentar(() => this.#gestor.llamarSiguienteConsultorio(s.medico.id));
+      if (t) this.toast(`Llamando ${t.codigo} al consultorio ${s.consultorio}`);
+    },
+
+    rellamar: d => {
+      const t = this.#intentar(() => this.#gestor.rellamarTurno(d.id));
+      if (t) this.toast(`Rellamando ${t.codigo} (${t.intentosLlamado}/${GestorDigiturno.MAX_LLAMADOS})`);
+    },
+    noAsistio: d => {
+      const t = this.#intentar(() => this.#gestor.marcarNoAsistio(d.id));
+      if (t) this.toast(`${t.codigo} marcado como “No asistió”`);
+    },
+    finalizar: d => {
+      const t = this.#intentar(() => this.#gestor.finalizarTurno(d.id));
+      if (t) this.toast(`${t.codigo} finalizado`);
+    },
+
+    sonido: () => {
+      this.#notificador.sonidoActivo = !this.#notificador.sonidoActivo; this.render();
+      if (this.#notificador.sonidoActivo){ this.#notificador.emitirTimbre(); setTimeout(() => this.#notificador.hablar('Sonido activado'), 700); }
+    },
+    desbloquear: () => { this.#notificador.emitirTimbre(); setTimeout(() => this.#notificador.hablar('Sonido activado'), 700); this.render(); },
+    pantallaCompleta: () => {
+      const el = document.getElementById('v-tv');
+      if (document.fullscreenElement) document.exitFullscreen();
+      else if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+    }
   };
 }
-function mostrarTicket(t){
-  const a = area(t.areaId), antes = cola(a.id).findIndex(x => x.id === t.id);
-  modal(`
-    <div class="ticket" style="--c:${a.color}">
-      <img src="logo.png" alt="" onerror="this.remove()">
-      <div class="lbl">Su turno</div>
-      <div class="big num">${t.numero}</div>
-      <div><b>${a.nombre}</b>${t.tipo === 'preferencial' ? ' · <span class="chip pref">Preferencial</span>' : ''}</div>
-      <div class="det">${new Date(t.creado).toLocaleDateString('es-CO', {day:'numeric', month:'long', year:'numeric'})} · ${hora(t.creado)}</div>
-      <div class="wait">${antes <= 0 ? 'Usted es el siguiente' : antes === 1 ? '1 persona antes de usted' : antes + ' personas antes de usted'}</div>
-    </div>
-    <div class="row">
-      <button class="btn" data-act="imprimir" data-id="${t.id}">${ic('printer')} Imprimir</button>
-      <button class="btn primary" data-act="cerrarModal">${ic('check')} Listo</button>
-    </div>
-    <div class="bar"><i></i></div>`);
-  modalT = setTimeout(cerrarModal, 12000);
-}
 
-const ACT = {
-  ejemplo(){
-    const now = Date.now(), min = 60000;
-    // Algunos ya atendidos (para las estadísticas) y algunos en curso
-    [[1,'normal',58,52,40],[3,'normal',50,41,30],[5,'normal',45,37,33],[1,'preferencial',35,31,20]].forEach(([a,tp,c,l,f]) => {
-      const t = crearTurno(a, tp, now - c*min);
-      Object.assign(t, {estado:'finalizado', ventanilla:1, llamados:1, llamadoEn:now - l*min, primerLlamado:now - l*min, atendidoEn:now - l*min, finEn:now - f*min});
-    });
-    [[1,2,'normal',22,6],[2,1,'normal',18,4],[3,2,'preferencial',15,3]].forEach(([a,v,tp,c,l]) => {
-      if (actualDe(a, v)) return;
-      const t = crearTurno(a, tp, now - c*min);
-      Object.assign(t, {estado:'atencion', ventanilla:v, llamados:1, llamadoEn:now - l*min, primerLlamado:now - l*min, atendidoEn:now - (l-1)*min});
-      vistos.set(t.id, 1);
-    });
-    [[1,'normal',14],[1,'preferencial',9],[1,'normal',7],[1,'normal',3],[2,'normal',12],[3,'normal',10],[4,'normal',8],[5,'normal',6],[5,'preferencial',2],[6,'normal',5]]
-      .forEach(([a,tp,c]) => crearTurno(a, tp, now - c*min));
-    guardar(); toast('Se cargaron turnos de ejemplo');
-  },
-  reiniciar(){
-    if (!confirm('¿Borrar todos los turnos de la demo?')) return;
-    state = nuevoEstado(); vistos.clear(); guardar(); toast('Demo reiniciada');
-  },
-  totemArea(d){
-    const a = area(d.id);
-    modal(`
-      <h3>${a.nombre}</h3>
-      <p class="muted">¿Qué tipo de atención necesita?</p>
-      <div class="opts">
-        <button class="opt" data-act="totemTipo" data-id="${a.id}" data-tipo="normal">
-          <span class="ico" style="color:${a.color}">${ic('user')}</span>
-          <span><b>General</b><small>Atención por orden de llegada</small></span></button>
-        <button class="opt" data-act="totemTipo" data-id="${a.id}" data-tipo="preferencial">
-          <span class="ico" style="color:var(--warn)">${ic('star')}</span>
-          <span><b>Preferencial</b><small>Adulto mayor, gestante, persona con discapacidad o con niños en brazos</small></span></button>
-      </div>
-      <button class="btn block" data-act="cerrarModal">Cancelar</button>`);
-  },
-  totemTipo(d){ const t = crearTurno(d.id, d.tipo); guardar(); mostrarTicket(t); },
-  imprimir(d){
-    const t = turno(d.id); if (!t) return; const a = area(t.areaId);
-    document.getElementById('ticket-print').innerHTML = `<img src="logo.png" alt=""><p><b>Sociedad Clínica Boyacá</b></p><p>Su turno</p>
-      <div class="big">${t.numero}</div><p><b>${a.nombre}</b>${t.tipo === 'preferencial' ? ' · Preferencial' : ''}</p>
-      <p>${new Date(t.creado).toLocaleString('es-CO')}</p><p>Esté atento a la pantalla</p>`;
-    clearTimeout(modalT);
-    window.print();
-  },
-  cerrarModal,
-  recArea(d){ loginArea = +d.id; render(); },
-  recEntrar(d){ ses.set('dt-ventanilla', `${d.a}:${d.n}`); render(); toast(`Ingresó a ${area(d.a).nombre} · Ventanilla ${d.n}`); },
-  recSalir(){ const s = sesion(); if (s) loginArea = s.areaId; ses.set('dt-ventanilla', null); render(); },
-  llamar(){
-    const s = sesion(); if (!s) return;
-    if (actualDe(s.areaId, s.num)) return toast('Termine el turno actual antes de llamar otro');
-    const t = cola(s.areaId)[0]; if (!t) return toast('No hay turnos en espera');
-    marcarLlamado(t, s.num); guardar(); toast(`Llamando ${t.numero}`);
-  },
-  rellamar: conTurnoActual(t => { t.llamados++; t.llamadoEn = Date.now(); toast(`Volviendo a llamar ${t.numero}`); }),
-  atender: conTurnoActual(t => { t.estado = 'atencion'; t.atendidoEn = Date.now(); }),
-  finalizar: conTurnoActual(t => { t.estado = 'finalizado'; t.finEn = Date.now(); toast(`${t.numero} finalizado`); }),
-  noPresento: conTurnoActual(t => { t.estado = 'no_presento'; t.finEn = Date.now(); toast(`${t.numero} marcado como no presentado`); }),
-  transferir(){
-    const s = sesion(); if (!s) return;
-    const t = actualDe(s.areaId, s.num), a = area(s.areaId);
-    const otras = Array.from({length:a.ventanillas}, (_,i) => i+1).filter(n => n !== s.num);
-    modal(`
-      <h3>Transferir ${t.numero}</h3>
-      <p class="muted">Se transfiere dentro de ${a.nombre}. La pantalla lo vuelve a anunciar con la nueva ventanilla.</p>
-      <div class="opts">
-        ${otras.length ? otras.map(n => { const ocup = actualDe(a.id, n); return `
-          <button class="opt" data-act="transferirA" data-n="${n}" ${ocup ? 'disabled' : ''}>
-            <span class="ico" style="color:${a.color}">${ic('headset')}</span>
-            <span><b>Ventanilla ${n}</b><small>${ocup ? 'Ocupada con ' + ocup.numero : 'Disponible'}</small></span></button>`; }).join('')
-          : '<p class="muted">Esta área tiene una sola ventanilla.</p>'}
-      </div>
-      <button class="btn block" data-act="cerrarModal">Cancelar</button>`);
-  },
-  transferirA(d){
-    const s = sesion(); const t = s && actualDe(s.areaId, s.num);
-    if (!t) return cerrarModal();
-    if (actualDe(s.areaId, d.n)) return toast('Esa ventanilla ya está ocupada');
-    marcarLlamado(t, d.n); cerrarModal(); guardar(); toast(`${t.numero} transferido a la ventanilla ${d.n}`);
-  },
-  sonido(){
-    ses.set('dt-sonido', sonidoOn() ? '0' : '1'); render();
-    if (sonidoOn()){ campana(); setTimeout(() => hablar('Sonido activado'), 700); }
-  },
-  desbloquear(){ campana(); setTimeout(() => hablar('Sonido activado'), 700); render(); },
-  pantallaCompleta(){
-    const el = document.getElementById('v-tv');
-    if (document.fullscreenElement) document.exitFullscreen();
-    else if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
-  }
-};
-
-document.addEventListener('click', e => {
-  const b = e.target.closest('[data-act]');
-  if (b && ACT[b.dataset.act]) { e.preventDefault(); ACT[b.dataset.act](b.dataset, b); }
-});
-document.addEventListener('change', e => {
-  if (e.target.dataset.change === 'tvArea'){ ses.set('dt-tv-area', e.target.value === '0' ? null : e.target.value); render(); }
-});
-// El primer toque en la página desbloquea el audio: ocultar el aviso
-document.addEventListener('pointerdown', function primero(){
-  document.removeEventListener('pointerdown', primero);
-  if (document.querySelector('.unlock')) setTimeout(render, 0);
-});
-
-leerRuta();
-setInterval(reloj, 1000);
-setInterval(render, 20000); 
+/* =====================================================================
+   Arranque
+   ===================================================================== */
+const ESPECIALISTAS = [
+  new Especialista('M01', 'Dra. Laura Gómez',    'Medicina general',  'EXT'),
+  new Especialista('M02', 'Dr. Andrés Pérez',    'Medicina general',  'EXT'),
+  new Especialista('M03', 'Dr. Carlos Rojas',    'Cardiología',       'ESP'),
+  new Especialista('M04', 'Dra. Marcela Suárez', 'Radiología',        'RAD'),
+  new Especialista('M05', 'Dr. Felipe Castro',   'Bacteriología',     'LAB'),
+  new Especialista('M06', 'Dra. Natalia Vargas', 'Fisioterapia',      'TER'),
+];
+let controlador = null;
+const sincronizador = new SincronizadorEstado('digiturno-demo-v2', () => controlador?.alCambiarDatos());
+const gestor = new GestorDigiturno(sincronizador, ESPECIALISTAS);
+controlador = new ControladorInterfaz(gestor, new NotificadorMultimedia());
