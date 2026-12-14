@@ -20,7 +20,7 @@ Prototipo del sistema de turnos de la Clínica Boyacá. Funciona solo en el nave
 | `Turno` | Clase padre: código, paciente, servicio, etapa, estado, intentosLlamado, ubicacionLlamado, idEspecialista |
 | `TurnoGeneral` / `TurnoPreferencial` | Herencia y polimorfismo: `obtenerPesoPrioridad()` devuelve 1 / 0 |
 | `SincronizadorEstado` | Guarda en `localStorage` y avisa a las otras pestañas con `BroadcastChannel` |
-| `GestorDigiturno` | Filas de recepción, agendas médicas, consultorios y la regla de los 3 llamados (`MAX_LLAMADOS = 3`) |
+| `GestorDigiturno` | Filas de recepción, agendas médicas, consultorios y la regla de los 3 llamados (`max_llamados = 3`) |
 | `NotificadorMultimedia` | Timbre y voz de la pantalla TV |
 | `ControladorInterfaz` | Conecta los botones con el gestor y dibuja las vistas |
 

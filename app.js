@@ -150,15 +150,18 @@ class TurnoPreferencial extends Turno {
 
 /** Guarda los datos (localStorage) y avisa a las demás pestañas (BroadcastChannel). */
 class SincronizadorEstado {
-  #claveStorage; #canal = null;
+  #claveStorage; #canal = null; #pendiente = false;
   constructor(claveStorage, alCambiar){
     this.#claveStorage = claveStorage;
+    // Si llegan los dos avisos (canal y storage) del mismo cambio, se actualiza una sola vez
+    const avisar = () => { if (this.#pendiente) return; this.#pendiente = true; setTimeout(() => { this.#pendiente = false; alCambiar(); }, 0); };
     if ('BroadcastChannel' in window){
       this.#canal = new BroadcastChannel(claveStorage);
-      this.#canal.onmessage = () => alCambiar();
-    } else {
-      window.addEventListener('storage', e => { if (e.key === claveStorage) alCambiar(); });
+      this.#canal.onmessage = avisar;
     }
+    // Respaldo: el evento 'storage' también funciona al abrir el archivo directo (file://),
+    // donde el navegador no entrega los mensajes del BroadcastChannel entre pestañas.
+    window.addEventListener('storage', e => { if (e.key === claveStorage) avisar(); });
   }
   guardar(datos){
     try { localStorage.setItem(this.#claveStorage, JSON.stringify(datos)); } catch(e){}
@@ -171,7 +174,7 @@ class SincronizadorEstado {
 
 /** Cerebro del sistema: filas de recepción, agendas médicas y consultorios. */
 class GestorDigiturno {
-  static MAX_LLAMADOS = 3;
+  static max_llamados = 3;
   #turnos = []; #consecutivos = {}; #especialistas; #consultorios = {}; #seq = 0; #fecha = hoy(); #sync;
 
   constructor(sincronizador, especialistas){
@@ -250,7 +253,7 @@ class GestorDigiturno {
       if (cur) throw new Error(`Termine el turno ${cur.codigo} antes de llamar otro`);
       const t = this.colaRecepcion()[0];
       if (!t) throw new Error('No hay turnos en espera');
-      t.registrarLlamado({tipo:'ventanilla', numero:+ventanilla}, GestorDigiturno.MAX_LLAMADOS);
+      t.registrarLlamado({tipo:'ventanilla', numero:+ventanilla}, GestorDigiturno.max_llamados);
       return t;
     });
   }
@@ -258,15 +261,15 @@ class GestorDigiturno {
     return this.#operar(() => {
       const t = this.#buscar(id);
       if (!t.llamado) throw new Error(`${t.codigo} ya no está siendo llamado`);
-      t.registrarLlamado(t.ubicacionLlamado, GestorDigiturno.MAX_LLAMADOS);
+      t.registrarLlamado(t.ubicacionLlamado, GestorDigiturno.max_llamados);
       return t;
     });
   }
   marcarNoAsistio(id){
     return this.#operar(() => {
       const t = this.#buscar(id);
-      if (t.intentosLlamado < GestorDigiturno.MAX_LLAMADOS)
-        throw new Error(`Primero complete los ${GestorDigiturno.MAX_LLAMADOS} llamados (${t.intentosLlamado}/${GestorDigiturno.MAX_LLAMADOS})`);
+      if (t.intentosLlamado < GestorDigiturno.max_llamados)
+        throw new Error(`Primero complete los ${GestorDigiturno.max_llamados} llamados (${t.intentosLlamado}/${GestorDigiturno.max_llamados})`);
       t.marcarAusente();
       return t;
     });
@@ -309,7 +312,7 @@ class GestorDigiturno {
       if (cur) throw new Error(`Termine el turno ${cur.codigo} antes de llamar otro`);
       const t = this.obtenerAgendaMedico(idEsp)[0];
       if (!t) throw new Error('No tiene pacientes en su agenda');
-      t.registrarLlamado({tipo:'consultorio', numero:num}, GestorDigiturno.MAX_LLAMADOS);
+      t.registrarLlamado({tipo:'consultorio', numero:num}, GestorDigiturno.max_llamados);
       return t;
     });
   }
@@ -548,7 +551,7 @@ class ControladorInterfaz {
 
   /** Tarjeta del turno en curso, compartida por Recepción y Consultorio. */
   #tarjetaActual(cur, enRecepcion){
-    const max = GestorDigiturno.MAX_LLAMADOS, lleno = cur.intentosLlamado >= max;
+    const max = GestorDigiturno.max_llamados, lleno = cur.intentosLlamado >= max;
     const urg = servicio(cur.servicio).soloRecepcion;
     const chips = `<span class="chip ${lleno ? 'warn' : 'blue'}">${ic('megaphone')} Llamado ${cur.intentosLlamado}/${max}</span>
       ${this.#chipTipo(cur)} ${this.#chipServicio(cur)}
@@ -765,7 +768,7 @@ class ControladorInterfaz {
     recSalir: () => { ses.set('dt-ventanilla', null); this.render(); },
     llamarRecepcion: () => {
       const t = this.#intentar(() => this.#gestor.llamarSiguienteRecepcion(this.#sesionVentanilla()));
-      if (t) this.toast(`Llamando ${t.codigo} (1/${GestorDigiturno.MAX_LLAMADOS})`);
+      if (t) this.toast(`Llamando ${t.codigo} (1/${GestorDigiturno.max_llamados})`);
     },
     agendaModal: d => {
       const t = this.#gestor.turno(d.id); if (!t) return;
@@ -812,7 +815,7 @@ class ControladorInterfaz {
 
     rellamar: d => {
       const t = this.#intentar(() => this.#gestor.rellamarTurno(d.id));
-      if (t) this.toast(`Rellamando ${t.codigo} (${t.intentosLlamado}/${GestorDigiturno.MAX_LLAMADOS})`);
+      if (t) this.toast(`Rellamando ${t.codigo} (${t.intentosLlamado}/${GestorDigiturno.max_llamados})`);
     },
     noAsistio: d => {
       const t = this.#intentar(() => this.#gestor.marcarNoAsistio(d.id));
