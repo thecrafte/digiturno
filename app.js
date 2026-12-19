@@ -79,7 +79,6 @@ class Especialista {
   get servicio(){ return this.#servicio; }
 }
 
-/** Clase padre: molde base de cada ficha de atención. */
 class Turno {
   constructor(d){
     if (new.target === Turno) throw new Error('Turno es una clase base: use TurnoGeneral o TurnoPreferencial');
@@ -88,10 +87,10 @@ class Turno {
     this.paciente = d.paciente;
     this.documento = d.documento ?? '';
     this.servicio = d.servicio;
-    this.etapa = d.etapa ?? 'recepcion';           // 'recepcion' | 'consultorio'
-    this.estado = d.estado ?? 'espera';            // 'espera' | 'llamado' | 'finalizado' | 'ausente'
+    this.etapa = d.etapa ?? 'recepcion';
+    this.estado = d.estado ?? 'espera';            
     this.intentosLlamado = d.intentosLlamado ?? 0;
-    this.ubicacionLlamado = d.ubicacionLlamado ?? null; // {tipo:'ventanilla'|'consultorio', numero}
+    this.ubicacionLlamado = d.ubicacionLlamado ?? null; 
     this.idEspecialista = d.idEspecialista ?? null;
     this.creado = d.creado ?? Date.now();
     this.derivadoEn = d.derivadoEn ?? null;
@@ -100,7 +99,6 @@ class Turno {
     this.finEn = d.finEn ?? null;
   }
   get tipo(){ return 'general'; }
-  /** Polimorfismo: cada clase hija responde distinto. */
   obtenerPesoPrioridad(){ throw new Error('obtenerPesoPrioridad debe implementarse en la clase hija'); }
   get enEspera(){ return this.estado === 'espera'; }
   get llamado(){ return this.estado === 'llamado'; }
